@@ -88,6 +88,8 @@ def test_lines_side_by_side_share_the_weight():
     assert v.resolve(publisher.build_weights(99, lines, 3, 100, burn=0.5), {5: "hk5"}) == {5: 0.3, 0: 0.7}
     both = [lines[0], {"base": "b", "share": 0.4, "champion": {"sid": "t", "hotkey": "hk6", "uid": 6}}]
     assert v.resolve(publisher.build_weights(99, both, 3, 100), {5: "hk5", 6: "hk6"}) == {5: 0.6, 6: 0.4}
+    burned = [lines[0], {**both[1], "burned": True}]                     # the owner burns line b for now
+    assert v.resolve(publisher.build_weights(99, burned, 3, 100), {5: "hk5", 6: "hk6"}) == {5: 0.6, 0: 0.4}
 
 
 def test_weights_are_set_once_per_half_epoch_from_block_zero():

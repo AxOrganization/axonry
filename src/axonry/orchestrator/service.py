@@ -105,6 +105,7 @@ class Deps:
     eval_scale_up: int = 10       # all of them while more models than this wait for evaluation ...
     eval_scale_down: int = 5      # ... until fewer than this do; otherwise one
     burn: float = 0.0             # the owner's share of the weight burned (uid0) beside the champion's
+    burn_lines: tuple = ()        # bases whose whole share the owner burns for now (their champions stand)
     eval_image: str | None = None # the pinned container image results are generated in (recorded with each score)
 
 
@@ -1317,12 +1318,14 @@ class Orchestrator:
             return []
 
     def _line_weights(self, lines) -> list:
-        """Each line in force: its base, share and champion ({sid, hotkey, uid} or None: its share is burned)."""
+        """Each line in force: its base, share and champion ({sid, hotkey, uid} or None: its share is burned); "burned"
+        when the owner burns the line's share for now (owner.burn_lines)."""
         out = []
         for r in lines:
             champ = self.db.champion(r["base"])
             out.append({"base": r["base"], "share": registry.share(r), "champion": champ and {
-                "sid": champ["sid"], "hotkey": champ["hotkey"], "uid": self.d.chain.uid_of(champ["hotkey"], r["netuid"])}})
+                "sid": champ["sid"], "hotkey": champ["hotkey"], "uid": self.d.chain.uid_of(champ["hotkey"], r["netuid"])},
+                **({"burned": True} if r["base"] in self.d.burn_lines else {})})
         return out
 
     def publish_weights(self):
@@ -1379,7 +1382,8 @@ class Orchestrator:
         if not lines:
             return
         def key(ls):
-            return [(x["base"], x["share"], *((x["champion"] or {}).get(k) for k in ("sid", "uid"))) for x in ls]
+            return [(x["base"], x["share"], bool(x.get("burned")), *((x["champion"] or {}).get(k) for k in ("sid", "uid")))
+                    for x in ls]
         changed = key(self._line_weights(lines)) != key(publisher.weight_lines(cur))
         burn = cur.get("burn", 0.0) != self.d.burn             # the owner changed the burned share
         if changed or burn or self.d.clock() - cur.get("issued_at", 0) > max_age:

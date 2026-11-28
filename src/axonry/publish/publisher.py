@@ -86,13 +86,13 @@ def publish_line(store, base, line: dict):
 
 def build_weights(netuid, lines, sequence, block, fallback_uid=0, burn=0.0):
     """lines: the lines in force, the primary one first, each {"base", "share", "champion": {"sid", "hotkey", "uid"} or
-    None}. A line's share goes to its champion, or to the fallback uid0 (burn) while it has none (or it is not
-    registered); burn: the owner's share of the weight burned (to uid0) beside the champions'. The top-level base and
+    None, and "burned" when the owner burns its share for now}. A line's share goes to its champion, or to the
+    fallback uid0 (burn) while it has none (or it is not registered, or the line is burned); burn: the owner's share of the weight burned (to uid0) beside the champions'. The top-level base and
     champion are the primary line's."""
     weights, burned = [], 0.0
     for x in lines:
         c = x["champion"]
-        if c and c.get("uid") is not None and burn < 1:
+        if c and c.get("uid") is not None and burn < 1 and not x.get("burned"):
             weights.append({"uid": c["uid"], "hotkey": c["hotkey"], "weight": round(x["share"] * (1.0 - burn), 6)})
             burned += x["share"] * burn
         else:
@@ -102,7 +102,7 @@ def build_weights(netuid, lines, sequence, block, fallback_uid=0, burn=0.0):
     return {"schema": SCHEMAS["weights"], "netuid": netuid, "sequence": sequence, "base": lines[0]["base"],
             "issued_at": int(time.time()), "issued_block": block, "champion": lines[0]["champion"], "burn": burn,
             "lines": lines, "weights": weights,
-            "fallback": {"uid": fallback_uid, "reason": "no champion or champion hotkey not registered: uid0 (burn)"}}
+            "fallback": {"uid": fallback_uid, "reason": "no champion, champion hotkey not registered or line burned by the owner: uid0 (burn)"}}
 
 
 def weight_lines(doc) -> list:

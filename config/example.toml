@@ -9,6 +9,7 @@ wallet = "owner"
 hotkey = "default"
 # path = "~/.bittensor/wallets"
 burn = 0.0                    # share of the weight burned (uid0) beside the champion's; validators need no change
+# burn_lines = ["qwen35-2b-think"]   # lines whose whole share is burned (uid0) for now; their champions stand
 
 [competition]
 github_token_env = "AXONRY_GITHUB_TOKEN"     # contents:write (lock tags axonry/<sid>, champion merge), pull_requests:write
