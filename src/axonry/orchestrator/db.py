@@ -197,6 +197,9 @@ class DB:
     def put_results(self, model_id, bench_key, scores: dict):
         self.c.execute("INSERT OR REPLACE INTO results VALUES(?,?,?)", (model_id, bench_key, json.dumps(scores)))
 
+    def drop_results(self, model_id):
+        self.c.execute("DELETE FROM results WHERE model_id=?", (model_id,))
+
     def results(self, model_id) -> dict:
         return {r["bench_key"]: json.loads(r["scores"])
                 for r in self.c.execute("SELECT * FROM results WHERE model_id=?", (model_id,))}

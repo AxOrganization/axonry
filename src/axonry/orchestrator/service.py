@@ -1217,21 +1217,30 @@ class Orchestrator:
         self._publish_line(s["base"])
         log.info("%s: sent back to review (%s)", sid, reason)
 
-    def rerun(self, sid, reason):
-        """The owner runs a failed entry again (its review stands): queued at its priority, its PR reopened; the
-        failed run's charges are kept on the account, set aside from the entry's own, so the new run is charged anew;
-        its published files (record, agent log) move to submissions/<sid>/run-<k>/."""
+    def rerun(self, sid, reason, refund=False):
+        """The owner runs an entry again (its review stands): a failed one, or one decided without taking the title
+        (its decision is withdrawn); queued at its priority, its PR reopened, its results dropped (they are generated
+        anew). The earlier run's charges are kept on the account, set aside from the entry's own, so the new run is
+        charged anew - or with refund (the earlier run was ours to lose) given back, its review fee kept. Its
+        published files (record, agent log, admission, score, results) move to submissions/<sid>/run-<k>/."""
         s = self.db.sub(sid)
-        if s is None or s["status"] != "FAILED" or not s["locked_commit"]:
-            raise ValueError(f"{sid}: only a failed entry that passed review can run again")
+        ever_champion = any(c["sid"] == sid for c in self.db.champions())
+        if s is None or not s["locked_commit"] or not (
+                s["status"] == "FAILED" or (s["status"] == "PUBLISHED" and not ever_champion)):
+            raise ValueError(f"{sid}: only a failed entry, or one decided without the title, can run again")
         rec = s["record"]
         stopped = rec.get("stopped_runs") or []
-        kept = sum(v for n, v in self.db.charged(sid).items() if n >= -1)
-        if kept:
-            self.db.set_aside(sid, f"{sid}/run-{len(stopped) + 1}")
+        run = f"run-{len(stopped) + 1}"
+        if refund:
+            kept = 0
+            self.db.c.execute("DELETE FROM charges WHERE sid=? AND n != -2", (sid,))
+        else:
+            kept = sum(v for n, v in self.db.charged(sid).items() if n >= -1)
+            if kept:
+                self.db.set_aside(sid, f"{sid}/{run}")
+        self.db.drop_results(sid)
         self.d.private.delete_prefix(layout.staging_prefix(sid))
-        run = f"run-{len(stopped) + 1}"           # the failed run's public files (write-once) move to its archive
-        top = layout.submission(sid)
+        top = layout.submission(sid)               # the earlier run's public files (write-once) move to its archive
         for key, _ in list(self.d.public.list(top)):
             rest = key[len(top):]
             if not re.match(r"run-\d+/", rest):
@@ -1240,12 +1249,14 @@ class Orchestrator:
         why = f"run again by the owner: {reason}"[:2000]
         self.d.github.reopen(s["pr_number"])
         self.d.github.comment(s["pr_number"], f"axonry: submission `{sid}` -> **queued again**: {why}"
-                              + (f" The failed run's {kept / 1e6:.2f} USD are charged." if kept else ""))
+                              + (f" The earlier run's {kept / 1e6:.2f} USD are charged." if kept else "")
+                              + (" The earlier run's charges are refunded." if refund else ""))
         tl = {k: v for k, v in rec["timeline"].items() if k not in ("kickoff", "deadline", "agent_end")}
         self.db.update(sid, "QUEUED", reason_code=None, reason=None, decided_at=None, record_patch={
-            "timeline": tl, "pr_result": None,
-            "stopped_runs": stopped + [{"at": self.now(), "reason": f"{s['reason_code']}: {s['reason']}",
-                                        "charged_usd": kept / 1e6}],
+            "timeline": {k: v for k, v in tl.items() if k not in ("admitted", "scored", "decided")}, "pr_result": None,
+            "decision": None, "wins": None, "reference": None, "scores": None, "model_digest": None, "built_on": None,
+            "stopped_runs": stopped + [{"at": self.now(), "reason": f"{s['reason_code']}: {s['reason'] or why}",
+                                        "charged_usd": kept / 1e6, **({"refunded": True} if refund else {})}],
             "fee": {**rec.get("fee", {}), "charged_usd": sum(self.db.charged(sid).values()) / 1e6}})
         self._publish_line(s["base"])
         log.info("%s: queued again (%s)", sid, reason)

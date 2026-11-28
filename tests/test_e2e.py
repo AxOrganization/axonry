@@ -621,6 +621,30 @@ def test_copy_cannot_overtake_the_original(tmp_path):
     assert orch.db.champion(BASE)["sid"] == sa
 
 
+def test_the_owner_runs_a_decided_entry_again_with_its_run_refunded(tmp_path):
+    """rerun --refund of an entry decided without the title (its run was cut short by us): its decision and results
+    are withdrawn (archived under run-1/), its run charges given back but its review fee kept, and it is decided again."""
+    orch, chain, clock, pub = make(tmp_path)
+    gh = orch.d.github
+    pay(orch, chain, "A", 101, 1)
+    pay(orch, chain, "B", 105, 1, blobs={"entry.json": blobs_for("B")["entry.json"], "METHOD.md": b"reworded method of A"})
+    chain.head = 105
+    open_rules(orch, 101)
+    sa, sb = "0000000101-0001", "0000000105-0001"
+    run_until_quiet(orch, clock, rounds=8)
+    assert orch.db.sub(sb)["reason_code"] == "NOT_DOMINATING" and gh.prs[2]["state"] == "closed"
+    orch.rerun(sb, "its machine was unreachable for a while", refund=True)
+    s = orch.db.sub(sb)
+    assert s["status"] == "QUEUED" and s["record"]["decision"] is None and orch.db.results(sb) == {}
+    assert set(orch.db.charged(sb)) <= {REVIEW_FEE} and gh.prs[2]["state"] == "open"
+    assert pub.get(f"submissions/{sb}/score.json") is None and pub.get(f"submissions/{sb}/run-1/score.json")
+    run_until_quiet(orch, clock, rounds=8)
+    assert orch.db.sub(sb)["reason_code"] == "NOT_DOMINATING" and orch.d.runner.kicked.count(sb) == 2
+    assert orch.db.champion(BASE)["sid"] == sa
+    with pytest.raises(ValueError):
+        orch.rerun(sa, "a champion's title stands")
+
+
 def test_content_nobody_could_see_holds_no_later_decision(tmp_path):
     """A commits first but opens its PR only after B committed: B could not have copied A, so B, scored, is decided at
     once (against the base) even while A is still in the pipeline; A, decided later, meets B as the champion. The
