@@ -46,23 +46,33 @@ class PublicReader:
     def __init__(self, base_url=None, store=None):
         self.base, self.store = (base_url or "").rstrip("/"), store
 
+    TRIES, TIMEOUT = 3, 60       # a slow link (e.g. far from the CDN) times out now and then: tried again
+
     def get(self, key):
         if self.store is not None:
             data = self.store.get(key)
             return json.loads(data) if data else None
-        try:
-            req = urllib.request.Request(f"{self.base}/{key}", headers={"User-Agent": "axonry-miner/1",
-                                                                       "Cache-Control": "no-cache"})
-            with urllib.request.urlopen(req, timeout=30) as r:
-                return json.loads(r.read())
-        except urllib.error.HTTPError as e:
-            if e.code == 404:
-                return None
-            raise
+        req = urllib.request.Request(f"{self.base}/{key}", headers={"User-Agent": "axonry-miner/1",
+                                                                   "Cache-Control": "no-cache"})
+        for attempt in range(1, self.TRIES + 1):
+            try:
+                with urllib.request.urlopen(req, timeout=self.TIMEOUT) as r:
+                    return json.loads(r.read())
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    return None
+                if e.code < 500 or attempt == self.TRIES:
+                    raise
+            except (TimeoutError, urllib.error.URLError, ConnectionError, json.JSONDecodeError) as e:
+                if attempt == self.TRIES:
+                    raise SystemExit(f"cannot read {self.base}/{key} ({self.TRIES} tries, {self.TIMEOUT} s each): "
+                                     f"{getattr(e, 'reason', e)}; check this machine's connection to it") from None
+            time.sleep(2 * attempt)
 
-    def rules(self, base=None):
-        """The rules version in force of `base`'s line, else of the primary line (index.json names them)."""
-        idx = self.get(layout.INDEX)
+    def rules(self, base=None, idx=None):
+        """The rules version in force of `base`'s line, else of the primary line (index.json names them; `idx`: one
+        already read)."""
+        idx = idx or self.get(layout.INDEX)
         if not idx:
             raise SystemExit("the subnet has not published its rules yet")
         lines = idx.get("lines") or [{"base": idx["base"], "rules": idx["rules"]}]

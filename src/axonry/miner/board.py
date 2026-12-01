@@ -356,7 +356,7 @@ def cmd_board(reader, n=20, color=None, watch=0, miner=None):
         idx = reader.get(layout.INDEX) or {}
         bases = idx.get("lines") or ([{"base": status["base"]}] if status and status.get("base") else [])
         lines = [{"base": y["base"], "share": y.get("share", 1.0), "line": reader.get(layout.line(y["base"])),
-                  "benchmarks": [k["key"] for k in ((reader.rules(y["base"]) if idx else None) or {}).get("benchmarks", [])]}
+                  "benchmarks": [k["key"] for k in ((reader.rules(y["base"], idx) if idx else None) or {}).get("benchmarks", [])]}
                  for y in bases]
         line = lines[0]["line"] if lines else None
         if not status:
