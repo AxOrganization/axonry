@@ -73,6 +73,8 @@ def test_the_same_content_at_two_paths_is_sent_once_and_placed_at_both(tmp_path,
 
 
 def test_send_file_resumes_a_cut_transfer_where_it_stopped(tmp_path, monkeypatch):
+    """A cut attempt's writer keeps landing bytes after the next attempt measured dst (a slow link): written in place,
+    they are the same bytes at the same offsets, so the copy still comes out whole (appending duplicated them)."""
     from axonry.pool import machine as M
 
     class Box:
@@ -84,19 +86,22 @@ def test_send_file_resumes_a_cut_transfer_where_it_stopped(tmp_path, monkeypatch
     src.write_bytes(bytes(range(256)) * 400)
     monkeypatch.setattr(M, "ssh", lambda m, key, cmd, timeout=900: subprocess.run(
         ["bash", "-c", cmd], capture_output=True, text=True, check=True).stdout)
-    appended, real = [], subprocess.run
+    sent, real, size = [], subprocess.run, src.stat().st_size
 
-    def run(argv, stdin=None, timeout=None, **kw):     # `ssh ... cat >> dst`: half delivered, then the cut
-        if not argv[-1].startswith("cat >>"):
+    def run(argv, stdin=None, timeout=None, **kw):     # the remote write: the first one cut, its tail landing late
+        if not argv[-1].startswith("dd of="):
             return real(argv, stdin=stdin, timeout=timeout, **kw)
         data = stdin.read()
-        appended.append(len(data))
-        with open(dst, "ab") as f:
-            f.write(data if len(appended) > 1 else data[:len(data) // 2])
-        if len(appended) == 1:
+        sent.append(len(data))
+        if len(sent) == 1:
+            real(["bash", "-c", argv[-1]], input=data[:size * 2 // 5], check=True)
             raise subprocess.TimeoutExpired(argv, timeout)
+        with open(dst, "r+b") as f:                    # the cut writer's late bytes, after dst was measured
+            f.seek(size * 2 // 5)
+            f.write(src.read_bytes()[size * 2 // 5:size * 3 // 5])
+        real(["bash", "-c", argv[-1]], input=data, check=True)
     monkeypatch.setattr(M.subprocess, "run", run)
     monkeypatch.setattr(M.time, "sleep", lambda s: None)
     M.send_file(Box(), "k", src, str(dst))
     assert dst.read_bytes() == src.read_bytes()
-    assert appended == [102400, 51200]          # the second attempt sends only what the first did not deliver
+    assert sent == [size, size - size * 2 // 5]       # the second attempt sends only what the first had delivered

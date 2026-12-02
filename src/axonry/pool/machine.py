@@ -174,8 +174,10 @@ def scp(m: Machine, key, srcs, dst: str, timeout=1800, attempts=3):
 
 
 def send_file(m: Machine, key, src, dst: str, timeout=900, attempts=12):
-    """Copy one local file to dst on the machine, resuming: each attempt appends what dst still lacks, so a slow link
-    gets there across attempts (a cut one never starts over). The caller checks the content (sha256)."""
+    """Copy one local file to dst on the machine, resuming: each attempt writes what dst still lacks at its offset, so
+    a slow link gets there across attempts (a cut one never starts over). Written in place, not appended: the writer of
+    a cut attempt may still be landing bytes when the next one measures dst, and it writes the same bytes at the same
+    offsets. The caller checks the content (sha256)."""
     import shlex  # noqa: PLC0415
     size, q = Path(src).stat().st_size, shlex.quote(dst)
     for _ in range(attempts):
@@ -192,8 +194,9 @@ def send_file(m: Machine, key, src, dst: str, timeout=900, attempts=12):
         with open(src, "rb") as f:
             f.seek(have)
             try:
-                subprocess.run(["ssh", *m.ssh_args(key), m.ssh, f"cat >> {q}"], stdin=f, capture_output=True,
-                               timeout=timeout)
+                subprocess.run(["ssh", *m.ssh_args(key), m.ssh,
+                                f"dd of={q} bs=1M seek={have} oflag=seek_bytes conv=notrunc status=none"],
+                               stdin=f, capture_output=True, timeout=timeout)
             except subprocess.TimeoutExpired:
                 time.sleep(10)          # the cut transfer's last bytes land before the next attempt measures dst
     raise MachineError(f"{m.name}: {Path(src).name} not complete after {attempts} attempts")
