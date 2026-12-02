@@ -154,7 +154,7 @@ def build(cfg: Config):
         max_concurrent=min(runner.capacity, int(cfg.get("machines.max_runs", runner.capacity))),
         eval_gpu_name=cfg.get("machines.eval_gpu_name", "RTX 4090"), eval_gpus=int(cfg.get("machines.eval_gpus", 8)),
         eval_idle_minutes=int(cfg.get("machines.eval_idle_minutes", 20)), burn=owner_burn(cfg),
-        burn_lines=tuple(cfg.get("owner.burn_lines", [])),
+        burn_lines=tuple(cfg.get("owner.burn_lines", [])), weights_to=cfg.get("owner.weights_to", ""),
         eval_machines=int(cfg.get("machines.eval_machines", 1)),
         eval_scale_up=int(cfg.get("machines.eval_scale_up", 10)),
         eval_scale_down=int(cfg.get("machines.eval_scale_down", 5)),

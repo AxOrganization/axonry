@@ -84,13 +84,18 @@ def publish_line(store, base, line: dict):
     _json(store, layout.line(base), {"schema": SCHEMAS["line"], "base": base, "updated_at": int(time.time()), **line})
 
 
-def build_weights(netuid, lines, sequence, block, fallback_uid=0, burn=0.0):
+def build_weights(netuid, lines, sequence, block, fallback_uid=0, burn=0.0, directed=None):
     """lines: the lines in force, the primary one first, each {"base", "share", "champion": {"sid", "hotkey", "uid"} or
     None, and "burned" when the owner burns its share for now}. A line's share goes to its champion, or to the
     fallback uid0 (burn) while it has none (or it is not registered, or the line is burned); burn: the owner's share of the weight burned (to uid0) beside the champions'. The top-level base and
-    champion are the primary line's."""
+    champion are the primary line's. directed ({"hotkey", "uid"}): the owner sends the whole weight to that hotkey for
+    now instead (uid0 if it is not registered)."""
     weights, burned = [], 0.0
-    for x in lines:
+    if directed:
+        if directed.get("uid") is not None:
+            weights.append({"uid": directed["uid"], "hotkey": directed["hotkey"], "weight": 1.0})
+        lines = [{**x, "directed": True} for x in lines]
+    for x in ([] if directed else lines):
         c = x["champion"]
         if c and c.get("uid") is not None and burn < 1 and not x.get("burned"):
             weights.append({"uid": c["uid"], "hotkey": c["hotkey"], "weight": round(x["share"] * (1.0 - burn), 6)})
@@ -101,8 +106,9 @@ def build_weights(netuid, lines, sequence, block, fallback_uid=0, burn=0.0):
         weights.append({"uid": fallback_uid, "hotkey": None, "weight": round(burned, 6) if weights else 1.0})
     return {"schema": SCHEMAS["weights"], "netuid": netuid, "sequence": sequence, "base": lines[0]["base"],
             "issued_at": int(time.time()), "issued_block": block, "champion": lines[0]["champion"], "burn": burn,
-            "lines": lines, "weights": weights,
-            "fallback": {"uid": fallback_uid, "reason": "no champion, champion hotkey not registered or line burned by the owner: uid0 (burn)"}}
+            "lines": lines, "weights": weights, **({"directed": directed} if directed else {}),
+            "fallback": {"uid": fallback_uid, "reason": "no champion, champion hotkey not registered, line burned or weight directed by "
+                                                      "the owner to an unregistered hotkey: uid0 (burn)"}}
 
 
 def weight_lines(doc) -> list:

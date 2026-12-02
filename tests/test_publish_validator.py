@@ -130,3 +130,13 @@ def test_landed_reads_the_hotkeys_last_update():
     assert v.landed(sub, 99, "hk", 9554900) and not v.landed(sub, 99, "hk", 9555000)
     store["Uids"] = None
     assert not v.landed(sub, 99, "hk", 0)
+
+
+def test_weights_directed_by_the_owner():
+    lines = [{"base": "a", "share": 0.5, "champion": {"sid": "x", "hotkey": "hk5", "uid": 5}},
+             {"base": "b", "share": 0.5, "champion": {"sid": "y", "hotkey": "hk6", "uid": 6}, "burned": True}]
+    doc = publisher.build_weights(99, lines, 3, 100, directed={"hotkey": "hk9", "uid": 9})
+    assert v.resolve(doc, {5: "hk5", 6: "hk6", 9: "hk9"}) == {9: 1.0}
+    assert doc["directed"] == {"hotkey": "hk9", "uid": 9} and all(x["directed"] for x in doc["lines"])
+    assert v.resolve(publisher.build_weights(99, lines, 3, 100, directed={"hotkey": "hk9", "uid": None}), {}) == {0: 1.0}
+    assert v.resolve(doc, {9: "other"}) == {0: 1.0}        # moved away from its uid: burned

@@ -106,6 +106,7 @@ class Deps:
     eval_scale_down: int = 5      # ... until fewer than this do; otherwise one
     burn: float = 0.0             # the owner's share of the weight burned (uid0) beside the champion's
     burn_lines: tuple = ()        # bases whose whole share the owner burns for now (their champions stand)
+    weights_to: str = ""          # a hotkey the owner sends the whole weight to for now (champions stand)
     eval_image: str | None = None # the pinned container image results are generated in (recorded with each score)
 
 
@@ -1339,6 +1340,11 @@ class Orchestrator:
                 **({"burned": True} if r["base"] in self.d.burn_lines else {})})
         return out
 
+    def _directed(self, lines):
+        """{hotkey, uid} the owner sends the whole weight to for now (owner.weights_to), else None."""
+        hk = self.d.weights_to
+        return {"hotkey": hk, "uid": self.d.chain.uid_of(hk, lines[0]["netuid"])} if hk else None
+
     def publish_weights(self):
         head = self.d.chain.finalized_head()
         lines = self._lines(head)
@@ -1346,7 +1352,8 @@ class Orchestrator:
             return
         published = json.loads(self.d.public.get(layout.WEIGHTS) or "{}").get("sequence", 0)
         seq = max(self.db.get("weights_sequence", 0), published) + 1     # a restored state DB may lag behind
-        doc = publisher.build_weights(lines[0]["netuid"], self._line_weights(lines), seq, head, burn=self.d.burn)
+        doc = publisher.build_weights(lines[0]["netuid"], self._line_weights(lines), seq, head, burn=self.d.burn,
+                                      directed=self._directed(lines))
         publisher.publish_weights(self.d.public, doc, self.d.owner_keypair)
         self.db.set("weights_sequence", seq)
         publisher.publish_index(self.d.public, lines, self.d.registry_root)
@@ -1397,6 +1404,7 @@ class Orchestrator:
                     for x in ls]
         changed = key(self._line_weights(lines)) != key(publisher.weight_lines(cur))
         burn = cur.get("burn", 0.0) != self.d.burn             # the owner changed the burned share
+        burn = burn or cur.get("directed") != self._directed(lines)    # ... or where the weight is directed
         if changed or burn or self.d.clock() - cur.get("issued_at", 0) > max_age:
             self.publish_weights()
         elif (json.loads(self.d.public.get(layout.INDEX) or "{}").get("lines")
